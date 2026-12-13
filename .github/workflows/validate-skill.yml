@@ -1,0 +1,66 @@
+name: Validate Learnity Skill
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate SKILL.md and assets
+        run: |
+          python3 - << 'PYEOF'
+          from pathlib import Path
+          import re, sys
+
+          errors = []
+          skill_path = Path("SKILL.md")
+          logo_path = Path("assets/logo.png")
+
+          if not skill_path.exists():
+              errors.append("SKILL.md is missing.")
+          else:
+              content = skill_path.read_text(encoding="utf-8")
+              lines = content.splitlines()
+              if len(lines) > 500:
+                  errors.append(f"SKILL.md exceeds 500 lines ({len(lines)} lines).")
+              m = re.match(r"^---\n(.*?)\n---\n", content, re.DOTALL)
+              if not m:
+                  errors.append("SKILL.md is missing valid YAML frontmatter (--- ... ---).")
+              else:
+                  fm = m.group(1)
+                  name_m = re.search(r"^name:\s*(.+)$", fm, re.MULTILINE)
+                  desc_m = re.search(r"^description:\s*(.+)$", fm, re.MULTILINE)
+                  if not name_m:
+                      errors.append("Frontmatter missing 'name'.")
+                  else:
+                      name = name_m.group(1).strip()
+                      if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", name) or len(name) > 64:
+                          errors.append(f"Invalid skill name '{name}' (must be lowercase kebab-case, max 64 chars).")
+                  if not desc_m:
+                      errors.append("Frontmatter missing 'description'.")
+                  elif len(desc_m.group(1).strip()) > 1024:
+                      errors.append("Frontmatter description exceeds 1024 chars.")
+              if "\u2014" in content or "\u2013" in content:
+                  errors.append("SKILL.md contains em-dash or en-dash; use standard hyphens instead.")
+
+          if not logo_path.exists() or logo_path.stat().st_size == 0:
+              errors.append("assets/logo.png is missing or empty.")
+
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          print("Learnity Skill validation passed!")
+          PYEOF
